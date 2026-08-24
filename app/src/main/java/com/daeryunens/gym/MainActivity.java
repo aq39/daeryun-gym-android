@@ -47,33 +47,32 @@ public class MainActivity extends Activity {
         root.addView(webView, webParams);
         setContentView(root);
 
-        // Android 15+ can lay app content underneath the status/navigation bars.
-        // Apply the real system-bar insets to the WebView as margins so the web
-        // header begins below the camera/status area and the bottom UI remains
-        // above the navigation area on every phone shape.
+        // Android 15+ can lay app content underneath the system bars.
+        // Keep only the TOP inset so the web header starts below the
+        // camera/status bar. Do NOT add the navigation-bar inset as a WebView
+        // bottom margin: that created a second empty band below the app's own
+        // bottom navigation. Let the WebView extend to the physical bottom so
+        // the app navigation sits naturally next to the Android navigation bar.
         root.setOnApplyWindowInsetsListener((v, windowInsets) -> {
             int left;
             int top;
             int right;
-            int bottom;
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 Insets bars = windowInsets.getInsets(WindowInsets.Type.systemBars());
                 left = bars.left;
                 top = bars.top;
                 right = bars.right;
-                bottom = bars.bottom;
             } else {
                 left = windowInsets.getSystemWindowInsetLeft();
                 top = windowInsets.getSystemWindowInsetTop();
                 right = windowInsets.getSystemWindowInsetRight();
-                bottom = windowInsets.getSystemWindowInsetBottom();
             }
 
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) webView.getLayoutParams();
             if (lp.leftMargin != left || lp.topMargin != top ||
-                    lp.rightMargin != right || lp.bottomMargin != bottom) {
-                lp.setMargins(left, top, right, bottom);
+                    lp.rightMargin != right || lp.bottomMargin != 0) {
+                lp.setMargins(left, top, right, 0);
                 webView.setLayoutParams(lp);
             }
             return windowInsets;
