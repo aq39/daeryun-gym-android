@@ -8,7 +8,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,10 +27,10 @@ jobs:
         run: gradle :app:assembleDebug --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk daeryun-gym-v42-debug.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk daeryun-gym-v44-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: daeryun-gym-v42-apk
-          path: daeryun-gym-v42-debug.apk
+          name: daeryun-gym-v44-apk
+          path: daeryun-gym-v44-debug.apk
