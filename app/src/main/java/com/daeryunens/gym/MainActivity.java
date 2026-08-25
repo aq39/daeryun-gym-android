@@ -16,12 +16,16 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 
 public class MainActivity extends Activity {
     private static final String START_URL = "https://daeryun-gym-live.vercel.app";
     private WebView webView;
     private FrameLayout root;
+    private OnBackInvokedCallback backInvokedCallback;
+    private boolean backHandling = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -111,6 +115,16 @@ public class MainActivity extends Activity {
         } else {
             webView.restoreState(savedInstanceState);
         }
+
+        // Android 13+ uses the predictive-back dispatcher. Register explicitly so
+        // system Back never falls through to the default Activity finish behavior.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            backInvokedCallback = this::handleSystemBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    backInvokedCallback
+            );
+        }
     }
 
     @Override
@@ -127,18 +141,39 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    @Override
-    public void onBackPressed() {
+    private void handleSystemBack() {
+        if (backHandling) {
+            return;
+        }
+        backHandling = true;
+
         if (webView == null) {
+            backHandling = false;
             showExitDialog();
             return;
         }
 
-        // Let the web app handle its own logical navigation first:
-        // record -> previous screen -> Home. Only Home asks to exit.
+        // Ask the web app to close an open sheet/modal or move one logical
+        // screen backward. The Home map returns "home", which triggers the
+        // native exit confirmation instead of closing the Activity immediately.
+        String backScript =
+                "(function(){try{" +
+                "if(window.handleAndroidBack)return window.handleAndroidBack();" +
+                "if(typeof R!=='undefined'&&typeof H==='function'){" +
+                "var ms=document.querySelectorAll('.m.on');if(ms.length){ms[ms.length-1].classList.remove('on');return 'handled';}" +
+                "if(R.s==='recS'){R.x=null;H('eqS');return 'handled';}" +
+                "if(R.s==='eqS'){R.e=R.x=null;H('mapS');return 'handled';}" +
+                "if(R.s==='hisS'){if(R.h){R.h=null;H('hisS');}else{H('mapS');}return 'handled';}" +
+                "if(R.s==='statS'){H('mapS');return 'handled';}" +
+                "if(R.s!=='mapS'){H('mapS');return 'handled';}" +
+                "}" +
+                "return 'home';" +
+                "}catch(e){return 'home';}})()";
+
         webView.evaluateJavascript(
-                "(function(){try{return window.handleAndroidBack?window.handleAndroidBack():'home';}catch(e){return 'home';}})()",
+                backScript,
                 value -> {
+                    backHandling = false;
                     if (value == null || "\"home\"".equals(value) || "null".equals(value)) {
                         showExitDialog();
                     }
@@ -147,7 +182,18 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        // Fallback for Android 12 and below, and for any device that still
+        // routes Back through the legacy Activity callback.
+        handleSystemBack();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backInvokedCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback);
+            backInvokedCallback = null;
+        }
         if (webView != null) {
             webView.destroy();
         }
