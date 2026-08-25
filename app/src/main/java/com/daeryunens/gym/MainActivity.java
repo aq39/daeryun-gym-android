@@ -1,6 +1,7 @@
 package com.daeryunens.gym;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -118,13 +119,31 @@ public class MainActivity extends Activity {
         super.onSaveInstanceState(outState);
     }
 
+    private void showExitDialog() {
+        new AlertDialog.Builder(this)
+                .setMessage("종료하시겠습니까?")
+                .setNegativeButton("취소", null)
+                .setPositiveButton("종료하기", (dialog, which) -> finishAndRemoveTask())
+                .show();
+    }
+
     @Override
     public void onBackPressed() {
-        if (webView != null && webView.canGoBack()) {
-            webView.goBack();
-        } else {
-            super.onBackPressed();
+        if (webView == null) {
+            showExitDialog();
+            return;
         }
+
+        // Let the web app handle its own logical navigation first:
+        // record -> previous screen -> Home. Only Home asks to exit.
+        webView.evaluateJavascript(
+                "(function(){try{return window.handleAndroidBack?window.handleAndroidBack():'home';}catch(e){return 'home';}})()",
+                value -> {
+                    if (value == null || "\"home\"".equals(value) || "null".equals(value)) {
+                        showExitDialog();
+                    }
+                }
+        );
     }
 
     @Override
