@@ -291,17 +291,6 @@ public class MainActivity extends Activity {
         dialog.show();
     }
 
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (mandatoryUpdateRequired && !updateDialogShowing) {
-            showAppUpdateDialog(
-                    mandatoryUpdateVersionName,
-                    mandatoryUpdateApkUrl
-            );
-        }
-    }
-
     private void sendVoiceJs(String functionName, String value) {
         if (webView == null) return;
         final String script = "window." + functionName + "&&window." + functionName + "(" + JSONObject.quote(value == null ? "" : value) + ")";
@@ -520,6 +509,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+
+        // v74 microphone-permission return path.
         if (waitingForSettingsPermission &&
                 (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)) {
@@ -528,6 +519,15 @@ public class MainActivity extends Activity {
             boolean shouldStart = pendingVoiceStart;
             pendingVoiceStart = false;
             if (shouldStart) startNativeSpeech();
+        }
+
+        // v76 mandatory-update return path.
+        // If the user came back without installing the newer APK, keep the app blocked.
+        if (mandatoryUpdateRequired && !updateDialogShowing) {
+            showAppUpdateDialog(
+                    mandatoryUpdateVersionName,
+                    mandatoryUpdateApkUrl
+            );
         }
     }
 
