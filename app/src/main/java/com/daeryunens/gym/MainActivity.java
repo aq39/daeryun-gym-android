@@ -42,6 +42,8 @@ public class MainActivity extends Activity {
     private SpeechRecognizer speechRecognizer;
     private boolean pendingVoiceStart = false;
     private boolean waitingForSettingsPermission = false;
+    private boolean microphonePermissionDialogShowing = false;
+    private boolean requestingRecordAudioPermission = false;
     private PermissionRequest pendingWebAudioPermissionRequest;
 
     @Override
@@ -259,10 +261,11 @@ public class MainActivity extends Activity {
     private void showMicrophonePermissionSettingsDialog() {
         new AlertDialog.Builder(this)
                 .setTitle("마이크 권한 필요")
-                .setMessage("음성기록을 사용하려면 마이크 권한을 허용해야 합니다. 설정에서 '마이크' 권한을 허용해주세요.")
+                .setMessage("Android가 마이크 권한 팝업을 더 이상 표시하지 않는 상태입니다. 음성기록을 사용하려면 앱 설정에서 '마이크' 권한을 허용해주세요.")
                 .setNegativeButton("취소", (dialog, which) -> {
                     pendingVoiceStart = false;
                     waitingForSettingsPermission = false;
+                    requestingRecordAudioPermission = false;
                     if (pendingWebAudioPermissionRequest != null) {
                         pendingWebAudioPermissionRequest.deny();
                         pendingWebAudioPermissionRequest = null;
@@ -278,24 +281,85 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private void launchRecordAudioPermissionRequest() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            requestingRecordAudioPermission = false;
+            grantPendingWebAudioPermissionIfPossible();
+            boolean shouldStart = pendingVoiceStart;
+            pendingVoiceStart = false;
+            if (shouldStart) startNativeSpeech();
+            return;
+        }
+
+        if (requestingRecordAudioPermission) return;
+        requestingRecordAudioPermission = true;
+
+        try {
+            requestPermissions(
+                    new String[]{Manifest.permission.RECORD_AUDIO},
+                    REQUEST_RECORD_AUDIO
+            );
+        } catch (Exception e) {
+            requestingRecordAudioPermission = false;
+            showMicrophonePermissionSettingsDialog();
+        }
+    }
+
+    private void showMicrophonePermissionRequestDialog() {
+        if (microphonePermissionDialogShowing || isFinishing()) return;
+        microphonePermissionDialogShowing = true;
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("마이크 권한")
+                .setMessage("음성기록 기능을 사용하려면 마이크 권한이 필요합니다.\n\n'권한 허용'을 누르면 Android의 마이크 권한 선택창이 열립니다.")
+                .setNegativeButton("취소", (d, which) -> {
+                    microphonePermissionDialogShowing = false;
+                    pendingVoiceStart = false;
+                    if (pendingWebAudioPermissionRequest != null) {
+                        pendingWebAudioPermissionRequest.deny();
+                        pendingWebAudioPermissionRequest = null;
+                    }
+                    sendVoiceJs("onNativeVoiceError", "마이크 권한이 필요합니다.");
+                })
+                .setPositiveButton("권한 허용", (d, which) -> {
+                    microphonePermissionDialogShowing = false;
+                    // Give the first dialog a moment to fully dismiss before
+                    // asking Android to display the runtime permission sheet.
+                    if (root != null) {
+                        root.postDelayed(this::launchRecordAudioPermissionRequest, 180);
+                    } else {
+                        launchRecordAudioPermissionRequest();
+                    }
+                })
+                .create();
+
+        dialog.setOnCancelListener(d -> {
+            microphonePermissionDialogShowing = false;
+            pendingVoiceStart = false;
+        });
+        dialog.show();
+    }
+
     private void requestMicrophonePermission(boolean startVoiceAfterGrant) {
-        pendingVoiceStart = startVoiceAfterGrant;
+        // Never let a secondary WebView permission request erase a pending
+        // native voice start request.
+        pendingVoiceStart = pendingVoiceStart || startVoiceAfterGrant;
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             grantPendingWebAudioPermissionIfPossible();
-            if (pendingVoiceStart) {
-                pendingVoiceStart = false;
-                startNativeSpeech();
-            }
+            boolean shouldStart = pendingVoiceStart;
+            pendingVoiceStart = false;
+            waitingForSettingsPermission = false;
+            requestingRecordAudioPermission = false;
+            if (shouldStart) startNativeSpeech();
             return;
         }
 
-        try {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO);
-        } catch (Exception e) {
-            showMicrophonePermissionSettingsDialog();
-        }
+        // Always show a visible native explanation first. Its "권한 허용"
+        // button triggers Android's real RECORD_AUDIO runtime permission dialog.
+        showMicrophonePermissionRequestDialog();
     }
 
     private final class VoiceBridge {
@@ -316,6 +380,7 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_RECORD_AUDIO) {
+            requestingRecordAudioPermission = false;
             boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             if (granted) {
                 grantPendingWebAudioPermissionIfPossible();
@@ -324,6 +389,10 @@ public class MainActivity extends Activity {
                 waitingForSettingsPermission = false;
                 if (shouldStart) startNativeSpeech();
             } else {
+                // When Android has remembered a previous permanent denial,
+                // requestPermissions can return without showing the system UI.
+                // The settings dialog guarantees the user still has a path
+                // to actually grant microphone access.
                 showMicrophonePermissionSettingsDialog();
             }
         }

@@ -1,33 +1,15 @@
-# 대륜 헬스장 Android v72
+# 대륜 헬스장 Android v74
 
 - WebView: https://daeryun-gym-live.vercel.app
-- Android native SpeechRecognizer bridge added (`AndroidVoice`)
-- RECORD_AUDIO runtime permission included
-- Korean voice commands are passed to the web app for gym-specific parsing
-- Android 13+ predictive Back handling from v63 preserved
-- Portrait lock and top system-bar inset behavior preserved
-- versionCode: 71
-- versionName: 1.0.6-v72
-- GitHub Actions artifact: `daeryun-gym-v72-apk`
+- versionCode: 74
+- versionName: 1.0.9-v74
+- GitHub Actions artifact: `daeryun-gym-v74-apk`
 
-## Voice examples
-- `60키로 10회`
-- `2세트 65키로 8회`
-- `저장` / `전체 저장`
-- `다음` / `이전`
-- Bodyweight exercise: `15회`
-
-The first voice use asks for microphone permission.
-
-## v72 final UI
-- Web UI target: v72 UI preview 3
-- Red filled circular microphone button with white mic icon, slightly left/down beside current exercise title
-- Live workout Back opens confirmation: "운동을 종료하시겠습니까?" / 취소 / 종료
-- Native Android voice recognition from v71 remains enabled
-
-
-## v73 changes
-- Live workout exit confirmation sheet is lifted above the bottom navigation/system bar in the web UI.
-- Voice button now requests Android RECORD_AUDIO permission directly.
-- If the runtime permission dialog cannot be shown because permission was previously denied, the app offers an explicit Settings button.
-- WebView audio capture permission is handled by WebChromeClient as a fallback.
+## v74 changes
+- 실시간 운동 종료 확인 팝업을 화면 중앙에 표시.
+- 음성기록 버튼을 누르고 마이크 권한이 없으면 네이티브 `마이크 권한` 안내 팝업을 반드시 표시.
+- `권한 허용` 버튼을 누르면 Android `RECORD_AUDIO` 런타임 권한 요청을 직접 실행.
+- Android가 과거의 영구 거부 상태 때문에 시스템 권한창을 표시하지 못하는 경우 `설정 열기` 안내로 즉시 전환.
+- 권한 허용 후 원래 눌렀던 음성기록을 자동 시작.
+- WebView 오디오 권한 요청이 동시에 와도 native voice start 상태가 지워지지 않도록 보강.
+- v63 predictive Back, portrait lock, top safe inset 유지.
