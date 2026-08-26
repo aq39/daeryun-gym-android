@@ -1,10 +1,26 @@
-# 대륜 헬스장 Android v63
+# 대륜 헬스장 Android v72
 
-- production URL: https://daeryun-gym-live.vercel.app
-- portrait orientation fixed
-- Android 13+ predictive/system Back is explicitly intercepted with OnBackInvokedDispatcher
-- Android 12 and below use the legacy onBackPressed fallback
-- Back behavior: open popup -> close popup, record/detail -> previous app screen, Home map -> native 종료하시겠습니까? dialog
-- exit dialog buttons: 취소 / 종료하기
-- top status/cutout inset kept; no extra bottom WebView inset
-- GitHub Actions artifact: daeryun-gym-v63-apk.zip
+- WebView: https://daeryun-gym-live.vercel.app
+- Android native SpeechRecognizer bridge added (`AndroidVoice`)
+- RECORD_AUDIO runtime permission included
+- Korean voice commands are passed to the web app for gym-specific parsing
+- Android 13+ predictive Back handling from v63 preserved
+- Portrait lock and top system-bar inset behavior preserved
+- versionCode: 71
+- versionName: 1.0.6-v72
+- GitHub Actions artifact: `daeryun-gym-v72-apk`
+
+## Voice examples
+- `60키로 10회`
+- `2세트 65키로 8회`
+- `저장` / `전체 저장`
+- `다음` / `이전`
+- Bodyweight exercise: `15회`
+
+The first voice use asks for microphone permission.
+
+## v72 final UI
+- Web UI target: v72 UI preview 3
+- Red filled circular microphone button with white mic icon, slightly left/down beside current exercise title
+- Live workout Back opens confirmation: "운동을 종료하시겠습니까?" / 취소 / 종료
+- Native Android voice recognition from v71 remains enabled

@@ -2,15 +2,21 @@ package com.daeryunens.gym;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -20,12 +26,19 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import android.widget.FrameLayout;
 
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+
 public class MainActivity extends Activity {
     private static final String START_URL = "https://daeryun-gym-live.vercel.app";
     private WebView webView;
     private FrameLayout root;
     private OnBackInvokedCallback backInvokedCallback;
     private boolean backHandling = false;
+    private static final int REQUEST_RECORD_AUDIO = 7101;
+    private SpeechRecognizer speechRecognizer;
+    private boolean pendingVoiceStart = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -95,6 +108,10 @@ public class MainActivity extends Activity {
         settings.setSupportZoom(false);
         settings.setMediaPlaybackRequiresUserGesture(true);
 
+        // v71 hybrid voice input. The web app calls AndroidVoice on Android,
+        // while iPhone/Safari uses the browser speech-recognition fallback.
+        webView.addJavascriptInterface(new VoiceBridge(), "AndroidVoice");
+
         webView.setWebChromeClient(new WebChromeClient());
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -124,6 +141,103 @@ public class MainActivity extends Activity {
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                     backInvokedCallback
             );
+        }
+    }
+
+    private void sendVoiceJs(String functionName, String value) {
+        if (webView == null) return;
+        final String script = "window." + functionName + "&&window." + functionName + "(" + JSONObject.quote(value == null ? "" : value) + ")";
+        runOnUiThread(() -> webView.evaluateJavascript(script, null));
+    }
+
+    private String speechErrorMessage(int error) {
+        switch (error) {
+            case SpeechRecognizer.ERROR_AUDIO: return "마이크 입력 오류가 발생했습니다.";
+            case SpeechRecognizer.ERROR_CLIENT: return "음성인식을 다시 시도해주세요.";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "마이크 권한이 필요합니다.";
+            case SpeechRecognizer.ERROR_NETWORK: return "음성인식 네트워크 오류가 발생했습니다.";
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: return "음성인식 연결 시간이 초과되었습니다.";
+            case SpeechRecognizer.ERROR_NO_MATCH: return "음성을 인식하지 못했습니다. 다시 말해주세요.";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "음성인식기가 사용 중입니다. 잠시 후 다시 눌러주세요.";
+            case SpeechRecognizer.ERROR_SERVER: return "음성인식 서비스 오류가 발생했습니다.";
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "음성이 들리지 않았습니다.";
+            default: return "음성인식 오류가 발생했습니다.";
+        }
+    }
+
+    private void ensureSpeechRecognizer() {
+        if (speechRecognizer != null) return;
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        speechRecognizer.setRecognitionListener(new RecognitionListener() {
+            @Override public void onReadyForSpeech(Bundle params) { sendVoiceJs("onNativeVoiceListening", ""); }
+            @Override public void onBeginningOfSpeech() { }
+            @Override public void onRmsChanged(float rmsdB) { }
+            @Override public void onBufferReceived(byte[] buffer) { }
+            @Override public void onEndOfSpeech() { }
+            @Override public void onError(int error) { sendVoiceJs("onNativeVoiceError", speechErrorMessage(error)); }
+            @Override public void onResults(Bundle results) {
+                ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                String best = (matches != null && !matches.isEmpty()) ? matches.get(0) : "";
+                if (best.isEmpty()) sendVoiceJs("onNativeVoiceError", "음성을 인식하지 못했습니다. 다시 말해주세요.");
+                else sendVoiceJs("onNativeVoiceResult", best);
+            }
+            @Override public void onPartialResults(Bundle partialResults) {
+                ArrayList<String> matches = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (matches != null && !matches.isEmpty()) sendVoiceJs("onNativeVoicePartial", matches.get(0));
+            }
+            @Override public void onEvent(int eventType, Bundle params) { }
+        });
+    }
+
+    private void startNativeSpeech() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            sendVoiceJs("onNativeVoiceError", "이 기기에서 음성인식 서비스를 사용할 수 없습니다.");
+            return;
+        }
+        ensureSpeechRecognizer();
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ko-KR");
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
+        try {
+            speechRecognizer.cancel();
+            speechRecognizer.startListening(intent);
+        } catch (Exception e) {
+            sendVoiceJs("onNativeVoiceError", "음성인식을 시작하지 못했습니다.");
+        }
+    }
+
+    private final class VoiceBridge {
+        @JavascriptInterface
+        public void startListening() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    pendingVoiceStart = true;
+                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO);
+                    return;
+                }
+                startNativeSpeech();
+            });
+        }
+
+        @JavascriptInterface
+        public void stopListening() {
+            runOnUiThread(() -> {
+                if (speechRecognizer != null) speechRecognizer.cancel();
+            });
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_RECORD_AUDIO) {
+            boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            if (granted && pendingVoiceStart) startNativeSpeech();
+            else if (!granted) sendVoiceJs("onNativeVoiceError", "음성기록을 사용하려면 마이크 권한을 허용해주세요.");
+            pendingVoiceStart = false;
         }
     }
 
@@ -193,6 +307,11 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backInvokedCallback != null) {
             getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(backInvokedCallback);
             backInvokedCallback = null;
+        }
+        if (speechRecognizer != null) {
+            speechRecognizer.cancel();
+            speechRecognizer.destroy();
+            speechRecognizer = null;
         }
         if (webView != null) {
             webView.destroy();
