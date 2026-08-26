@@ -31,9 +31,14 @@ import android.widget.FrameLayout;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 public class MainActivity extends Activity {
     private static final String START_URL = "https://daeryun-gym-live.vercel.app";
+    private static final String UPDATE_INFO_URL = START_URL + "/version.json";
     private WebView webView;
     private FrameLayout root;
     private OnBackInvokedCallback backInvokedCallback;
@@ -45,6 +50,10 @@ public class MainActivity extends Activity {
     private boolean microphonePermissionDialogShowing = false;
     private boolean requestingRecordAudioPermission = false;
     private PermissionRequest pendingWebAudioPermissionRequest;
+    private boolean updateDialogShowing = false;
+    private boolean mandatoryUpdateRequired = false;
+    private String mandatoryUpdateVersionName = "";
+    private String mandatoryUpdateApkUrl = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -179,6 +188,116 @@ public class MainActivity extends Activity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT,
                     backInvokedCallback
+            );
+        }
+
+        // v75: check the Vercel-hosted latest-version descriptor once per app launch.
+        // This enables v75 and later APKs to notify users when a newer native APK exists.
+        checkForAppUpdate();
+    }
+
+    private void checkForAppUpdate() {
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL(UPDATE_INFO_URL + "?t=" + System.currentTimeMillis());
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(3500);
+                connection.setReadTimeout(3500);
+                connection.setUseCaches(false);
+                connection.setRequestProperty("Cache-Control", "no-cache");
+                connection.setRequestProperty("Pragma", "no-cache");
+
+                int responseCode = connection.getResponseCode();
+                if (responseCode < 200 || responseCode >= 300) return;
+
+                StringBuilder body = new StringBuilder();
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(connection.getInputStream(), "UTF-8"))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) body.append(line);
+                }
+
+                JSONObject info = new JSONObject(body.toString());
+                int latestVersionCode = info.optInt("versionCode", 0);
+                String latestVersionName = info.optString("versionName", "최신 버전");
+                String apkUrl = info.optString(
+                        "apkUrl",
+                        START_URL + "/download/daeryun-gym.apk"
+                );
+
+                int currentVersionCode = BuildConfig.VERSION_CODE;
+                if (latestVersionCode > currentVersionCode) {
+                    mandatoryUpdateRequired = true;
+                    mandatoryUpdateVersionName = latestVersionName;
+                    mandatoryUpdateApkUrl = apkUrl;
+                    runOnUiThread(() -> showAppUpdateDialog(
+                            latestVersionName,
+                            apkUrl
+                    ));
+                }
+            } catch (Exception ignored) {
+                // Update checks must never block normal app startup.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }).start();
+    }
+
+    private void showAppUpdateDialog(String latestVersionName, String apkUrl) {
+        if (isFinishing() || updateDialogShowing) return;
+        updateDialogShowing = true;
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("새 버전이 있습니다")
+                .setMessage(latestVersionName + " 버전으로 업데이트해야 앱을 사용할 수 있습니다.\n\n업데이트를 눌러 최신 버전을 설치해주세요.")
+                .setPositiveButton("업데이트", null)
+                .create();
+
+        dialog.setCancelable(false);
+        dialog.setCanceledOnTouchOutside(false);
+
+        dialog.setOnShowListener(d -> {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                try {
+                    Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl));
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(intent);
+                    // Keep this dialog visible. If the user returns without installing
+                    // the newer APK, the old version remains blocked.
+                } catch (Exception e) {
+                    new AlertDialog.Builder(this)
+                            .setTitle("업데이트")
+                            .setMessage("업데이트 페이지를 열지 못했습니다. 인터넷 연결을 확인한 뒤 다시 시도해주세요.")
+                            .setCancelable(false)
+                            .setPositiveButton("확인", null)
+                            .show();
+                }
+            });
+        });
+
+        dialog.setOnDismissListener(d -> {
+            updateDialogShowing = false;
+            if (mandatoryUpdateRequired && !isFinishing()) {
+                if (root != null) {
+                    root.postDelayed(() -> showAppUpdateDialog(
+                            mandatoryUpdateVersionName,
+                            mandatoryUpdateApkUrl
+                    ), 120);
+                }
+            }
+        });
+
+        dialog.show();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mandatoryUpdateRequired && !updateDialogShowing) {
+            showAppUpdateDialog(
+                    mandatoryUpdateVersionName,
+                    mandatoryUpdateApkUrl
             );
         }
     }

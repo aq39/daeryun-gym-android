@@ -1,15 +1,18 @@
-# 대륜 헬스장 Android v74
+# 대륜 헬스장 Android v76
 
 - WebView: https://daeryun-gym-live.vercel.app
-- versionCode: 74
-- versionName: 1.0.9-v74
-- GitHub Actions artifact: `daeryun-gym-v74-apk`
+- versionCode: 76
+- versionName: 1.0.11-v76
+- GitHub Actions artifact: `daeryun-gym-v76-apk`
 
-## v74 changes
-- 실시간 운동 종료 확인 팝업을 화면 중앙에 표시.
-- 음성기록 버튼을 누르고 마이크 권한이 없으면 네이티브 `마이크 권한` 안내 팝업을 반드시 표시.
-- `권한 허용` 버튼을 누르면 Android `RECORD_AUDIO` 런타임 권한 요청을 직접 실행.
-- Android가 과거의 영구 거부 상태 때문에 시스템 권한창을 표시하지 못하는 경우 `설정 열기` 안내로 즉시 전환.
-- 권한 허용 후 원래 눌렀던 음성기록을 자동 시작.
-- WebView 오디오 권한 요청이 동시에 와도 native voice start 상태가 지워지지 않도록 보강.
-- v63 predictive Back, portrait lock, top safe inset 유지.
+## v76 changes
+- 새 APK가 있으면 `새 버전이 있습니다` 팝업에 `업데이트` 버튼만 표시합니다.
+- `나중에` 버튼을 제거했습니다.
+- 팝업은 뒤로가기나 바깥 터치로 닫을 수 없습니다.
+- 업데이트가 필요한 상태에서는 팝업을 닫아 앱을 계속 사용할 수 없습니다.
+- 업데이트 다운로드 화면으로 갔다가 설치하지 않고 앱으로 돌아오면 업데이트 팝업이 다시 표시됩니다.
+- v75의 자체 버전 확인 기능과 v74의 마이크 권한/실시간 운동 기능을 그대로 유지합니다.
+
+## 중요
+이 강제 업데이트 기능은 v76부터 적용됩니다.
+v75 이하 사용자는 v76을 한 번 수동 설치해야 하며, 이후 v77부터는 서버 최신 버전보다 낮으면 강제 업데이트됩니다.
