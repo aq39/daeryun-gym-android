@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.net.Uri;
+import android.provider.Settings;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.RecognitionListener;
@@ -17,6 +18,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -39,6 +41,8 @@ public class MainActivity extends Activity {
     private static final int REQUEST_RECORD_AUDIO = 7101;
     private SpeechRecognizer speechRecognizer;
     private boolean pendingVoiceStart = false;
+    private boolean waitingForSettingsPermission = false;
+    private PermissionRequest pendingWebAudioPermissionRequest;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -112,7 +116,40 @@ public class MainActivity extends Activity {
         // while iPhone/Safari uses the browser speech-recognition fallback.
         webView.addJavascriptInterface(new VoiceBridge(), "AndroidVoice");
 
-        webView.setWebChromeClient(new WebChromeClient());
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                runOnUiThread(() -> {
+                    boolean wantsAudio = false;
+                    for (String resource : request.getResources()) {
+                        if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
+                            wantsAudio = true;
+                            break;
+                        }
+                    }
+
+                    if (!wantsAudio) {
+                        request.deny();
+                        return;
+                    }
+
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+                    } else {
+                        pendingWebAudioPermissionRequest = request;
+                        requestMicrophonePermission(false);
+                    }
+                });
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingWebAudioPermissionRequest == request) {
+                    pendingWebAudioPermissionRequest = null;
+                }
+            }
+        });
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -209,17 +246,62 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void grantPendingWebAudioPermissionIfPossible() {
+        if (pendingWebAudioPermissionRequest == null) return;
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            PermissionRequest request = pendingWebAudioPermissionRequest;
+            pendingWebAudioPermissionRequest = null;
+            request.grant(new String[]{PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        }
+    }
+
+    private void showMicrophonePermissionSettingsDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("마이크 권한 필요")
+                .setMessage("음성기록을 사용하려면 마이크 권한을 허용해야 합니다. 설정에서 '마이크' 권한을 허용해주세요.")
+                .setNegativeButton("취소", (dialog, which) -> {
+                    pendingVoiceStart = false;
+                    waitingForSettingsPermission = false;
+                    if (pendingWebAudioPermissionRequest != null) {
+                        pendingWebAudioPermissionRequest.deny();
+                        pendingWebAudioPermissionRequest = null;
+                    }
+                    sendVoiceJs("onNativeVoiceError", "마이크 권한이 필요합니다.");
+                })
+                .setPositiveButton("설정 열기", (dialog, which) -> {
+                    waitingForSettingsPermission = true;
+                    Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                })
+                .show();
+    }
+
+    private void requestMicrophonePermission(boolean startVoiceAfterGrant) {
+        pendingVoiceStart = startVoiceAfterGrant;
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            grantPendingWebAudioPermissionIfPossible();
+            if (pendingVoiceStart) {
+                pendingVoiceStart = false;
+                startNativeSpeech();
+            }
+            return;
+        }
+
+        try {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO);
+        } catch (Exception e) {
+            showMicrophonePermissionSettingsDialog();
+        }
+    }
+
     private final class VoiceBridge {
         @JavascriptInterface
         public void startListening() {
-            runOnUiThread(() -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    pendingVoiceStart = true;
-                    requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO);
-                    return;
-                }
-                startNativeSpeech();
-            });
+            runOnUiThread(() -> requestMicrophonePermission(true));
         }
 
         @JavascriptInterface
@@ -235,9 +317,29 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQUEST_RECORD_AUDIO) {
             boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            if (granted && pendingVoiceStart) startNativeSpeech();
-            else if (!granted) sendVoiceJs("onNativeVoiceError", "음성기록을 사용하려면 마이크 권한을 허용해주세요.");
+            if (granted) {
+                grantPendingWebAudioPermissionIfPossible();
+                boolean shouldStart = pendingVoiceStart;
+                pendingVoiceStart = false;
+                waitingForSettingsPermission = false;
+                if (shouldStart) startNativeSpeech();
+            } else {
+                showMicrophonePermissionSettingsDialog();
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (waitingForSettingsPermission &&
+                (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                        checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED)) {
+            waitingForSettingsPermission = false;
+            grantPendingWebAudioPermissionIfPossible();
+            boolean shouldStart = pendingVoiceStart;
             pendingVoiceStart = false;
+            if (shouldStart) startNativeSpeech();
         }
     }
 

@@ -24,3 +24,10 @@ The first voice use asks for microphone permission.
 - Red filled circular microphone button with white mic icon, slightly left/down beside current exercise title
 - Live workout Back opens confirmation: "운동을 종료하시겠습니까?" / 취소 / 종료
 - Native Android voice recognition from v71 remains enabled
+
+
+## v73 changes
+- Live workout exit confirmation sheet is lifted above the bottom navigation/system bar in the web UI.
+- Voice button now requests Android RECORD_AUDIO permission directly.
+- If the runtime permission dialog cannot be shown because permission was previously denied, the app offers an explicit Settings button.
+- WebView audio capture permission is handled by WebChromeClient as a fallback.
