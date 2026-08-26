@@ -196,6 +196,19 @@ public class MainActivity extends Activity {
         checkForAppUpdate();
     }
 
+    private long getInstalledVersionCode() {
+        try {
+            android.content.pm.PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                return info.getLongVersionCode();
+            }
+            //noinspection deprecation
+            return info.versionCode;
+        } catch (PackageManager.NameNotFoundException e) {
+            return 0L;
+        }
+    }
+
     private void checkForAppUpdate() {
         new Thread(() -> {
             HttpURLConnection connection = null;
@@ -226,8 +239,8 @@ public class MainActivity extends Activity {
                         START_URL + "/download/daeryun-gym.apk"
                 );
 
-                int currentVersionCode = BuildConfig.VERSION_CODE;
-                if (latestVersionCode > currentVersionCode) {
+                long currentVersionCode = getInstalledVersionCode();
+                if ((long) latestVersionCode > currentVersionCode) {
                     mandatoryUpdateRequired = true;
                     mandatoryUpdateVersionName = latestVersionName;
                     mandatoryUpdateApkUrl = apkUrl;
